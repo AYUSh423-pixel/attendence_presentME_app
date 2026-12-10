@@ -1,0 +1,152 @@
+-- PresentMe Production Schema (Postgres + RLS + ML Training Dataset View)
+-- Run this in Supabase SQL Editor.
+
+create extension if not exists pgcrypto;
+
+-- 1. User Profiles & Consent
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  full_name text not null default '',
+  university text not null default '',
+  ml_training_consent boolean not null default true,
+  accepted_terms_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+alter table public.profiles enable row level security;
+
+create policy "Users manage own profile"
+  on public.profiles for all
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+-- 2. Campus & Exclusion Zones
+create table if not exists public.campus_zones (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  id text not null,
+  name text not null,
+  lat double precision not null,
+  lng double precision not null,
+  radius_meters double precision not null default 150,
+  is_exclusion boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.campus_zones enable row level security;
+
+create policy "Users manage own zones"
+  on public.campus_zones for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 3. Subjects
+create table if not exists public.subjects (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  id text not null,
+  name text not null,
+  code text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.subjects enable row level security;
+
+create policy "Users manage own subjects"
+  on public.subjects for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 4. Timetable Slots
+create table if not exists public.timetable_slots (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  id text not null,
+  day_of_week int not null check (day_of_week between 1 and 7),
+  start_minutes int not null,
+  end_minutes int not null,
+  subject_id text not null,
+  teacher_name text not null default '',
+  block text not null default '',
+  room_number text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.timetable_slots enable row level security;
+
+create policy "Users manage own slots"
+  on public.timetable_slots for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 5. Tamper-Evident Proof Records
+create table if not exists public.proof_records (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  id text not null,
+  date_key text not null,
+  slot_id text not null,
+  subject_id text not null,
+  subject_name text not null,
+  slot_start_minutes int not null,
+  slot_end_minutes int not null,
+  timestamp_utc timestamptz not null,
+  arrival_utc timestamptz,
+  departure_utc timestamptz,
+  lat double precision,
+  lng double precision,
+  accuracy_meters double precision,
+  distance_from_zone_meters double precision,
+  zone_name text,
+  source text not null,
+  is_mocked boolean not null default false,
+  minutes_on_campus int not null default 0,
+  status text not null,
+  portal_status text not null default 'unmarked',
+  previous_hash text not null,
+  proof_code text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.proof_records enable row level security;
+
+create policy "Users manage own proofs"
+  on public.proof_records for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 6. Anonymized ML Training Dataset View (service_role only — not readable by clients)
+create or replace view public.ml_training_attendance_dataset as
+select
+  encode(digest(pr.user_id::text, 'sha256'), 'hex') as anon_user_hash,
+  pr.date_key,
+  extract(isodow from pr.date_key::date)::int as day_of_week,
+  pr.slot_start_minutes,
+  (pr.slot_end_minutes - pr.slot_start_minutes) as slot_duration_minutes,
+  pr.subject_name,
+  pr.minutes_on_campus,
+  pr.distance_from_zone_meters,
+  pr.accuracy_meters,
+  pr.source,
+  pr.is_mocked,
+  pr.status,
+  pr.portal_status,
+  (pr.status = 'present' and pr.source <> 'manual' and not pr.is_mocked and pr.portal_status = 'absent') as has_portal_dispute
+from public.proof_records pr
+join public.profiles p on p.id = pr.user_id
+where p.ml_training_consent = true;
+
+revoke all on public.ml_training_attendance_dataset from anon, authenticated;
+
+-- 7. Self-service Account Deletion RPC (GDPR / DPDP compliance)
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from auth.users where id = auth.uid();
+end;
+$$;
