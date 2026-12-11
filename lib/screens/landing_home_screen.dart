@@ -704,7 +704,10 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   child: CustomPaint(
-                                    painter: _VectorScenePainter(scene: 2),
+                                    painter: _VectorScenePainter(
+                                      scene: 2,
+                                      animation: _floatCtrl,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -815,8 +818,8 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                             Text(
                               'Zero university portal scraping. You keep cryptographic GPS proof of every class you attend.',
                               style: TextStyle(
-                                fontSize: 12.5,
-                                color: AppTheme.inkSoft,
+                                fontSize: 13,
+                                color: Color(0xFF2D333D),
                               ),
                             ),
                           ],
@@ -887,7 +890,10 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                         Expanded(
                           child: CustomPaint(
                             size: const Size(double.infinity, double.infinity),
-                            painter: _VectorScenePainter(scene: _trustSlide),
+                            painter: _VectorScenePainter(
+                              scene: _trustSlide,
+                              animation: _floatCtrl,
+                            ),
                           ),
                         ),
                         Container(
@@ -1009,9 +1015,9 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                       child: Text(
                         row.$1,
                         style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.inkSoft,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF2D333D),
                         ),
                       ),
                     ),
@@ -1023,7 +1029,8 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                             row.$2,
                             style: TextStyle(
                               fontSize: isWide ? 26 : 20,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.ink,
                               letterSpacing: -0.4,
                             ),
                           ),
@@ -1031,8 +1038,8 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                           Text(
                             row.$3,
                             style: const TextStyle(
-                              fontSize: 13.5,
-                              color: AppTheme.inkSoft,
+                              fontSize: 14,
+                              color: Color(0xFF2D333D),
                             ),
                           ),
                         ],
@@ -1103,7 +1110,8 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                     style: TextStyle(
                       fontSize: 44,
                       height: 0.96,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.ink,
                       letterSpacing: -1,
                     ),
                   ),
@@ -1112,9 +1120,9 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
                     'Pin exact campus blocks on OpenStreetMap and exclude '
                     'canteens or hostels — so your personal proof stays 100% honest.',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 14.5,
                       height: 1.55,
-                      color: AppTheme.inkSoft,
+                      color: Color(0xFF2D333D),
                     ),
                   ),
                 ],
@@ -1125,27 +1133,35 @@ class _LandingHomeScreenState extends State<LandingHomeScreen>
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Expanded(
-                    child: _FacilityCard(
-                      title: 'Block Zones',
-                      subtitle:
-                          '50–150m green geofence circles around your lecture halls.',
-                      color: AppTheme.brandDeep,
-                      icon: Icons.apartment,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 24),
-                      child: const _FacilityCard(
-                        title: 'Canteen Exclusion',
-                        subtitle:
-                            'Red exclusion circles prevent false credit while bunking.',
-                        color: AppTheme.accentTeal,
-                        icon: Icons.block,
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: _FacilityCard(
+                          title: 'Block Zones',
+                          subtitle:
+                              '50–150m green geofence circles around your lecture halls.',
+                          color: AppTheme.brandDeep,
+                          scene: 0,
+                          animation: _floatCtrl,
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          child: _FacilityCard(
+                            title: 'Canteen Exclusion',
+                            subtitle:
+                                'Red exclusion circles prevent false credit while bunking.',
+                            color: AppTheme.accentTeal,
+                            scene: 1,
+                            animation: _floatCtrl,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1615,8 +1631,8 @@ class _Eyebrow extends StatelessWidget {
           text.toUpperCase(),
           style: TextStyle(
             color: light
-                ? Colors.white.withValues(alpha: 0.72)
-                : AppTheme.inkSoft,
+                ? Colors.white.withValues(alpha: 0.82)
+                : const Color(0xFF374151),
             fontSize: 12,
             fontWeight: FontWeight.w500,
             letterSpacing: 2.2,
@@ -1678,10 +1694,10 @@ class _GhostWord extends StatelessWidget {
     return Text(
       word.toUpperCase(),
       style: TextStyle(
-        color: isInk ? AppTheme.ink : const Color(0xFFB4BAC6),
+        color: isInk ? AppTheme.ink : const Color(0xFF64748B),
         fontSize: (screenW * 0.075).clamp(28, 108),
         height: 1.0,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w600,
         letterSpacing: -1.2,
       ),
     );
@@ -1766,21 +1782,26 @@ class _CarouselDots extends StatelessWidget {
 }
 
 class _VectorScenePainter extends CustomPainter {
-  const _VectorScenePainter({required this.scene});
+  const _VectorScenePainter({required this.scene, this.animation})
+      : super(repaint: animation);
 
   final int scene;
+  final Animation<double>? animation;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final t = animation?.value ?? 0.5;
+    final pulse = 0.85 + 0.25 * math.sin(t * math.pi);
+
     final stroke = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
+      ..color = Colors.white.withValues(alpha: 0.92)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
     final subtle = Paint()
-      ..color = Colors.white.withValues(alpha: 0.25)
+      ..color = Colors.white.withValues(alpha: 0.28)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
 
@@ -1792,20 +1813,29 @@ class _VectorScenePainter extends CustomPainter {
     final cy = size.height / 2;
 
     if (scene == 0) {
-      // Geofence radar rings + campus pin
-      canvas.drawCircle(Offset(cx, cy), size.shortestSide * 0.38, subtle);
-      canvas.drawCircle(Offset(cx, cy), size.shortestSide * 0.26, stroke);
-      canvas.drawCircle(Offset(cx, cy - 8), 10, stroke);
-      canvas.drawCircle(Offset(cx, cy - 8), 4, accent);
+      // Animated pulsing geofence radar rings + campus pin
+      canvas.drawCircle(
+        Offset(cx, cy),
+        size.shortestSide * 0.36 * pulse,
+        subtle,
+      );
+      canvas.drawCircle(
+        Offset(cx, cy),
+        size.shortestSide * 0.24 * (1.15 - 0.15 * t),
+        stroke,
+      );
+      final bob = math.sin(t * math.pi) * 4;
+      canvas.drawCircle(Offset(cx, cy - 8 - bob), 10, stroke);
+      canvas.drawCircle(Offset(cx, cy - 8 - bob), 4, accent);
       canvas.drawPath(
         Path()
-          ..moveTo(cx - 9, cy - 3)
-          ..lineTo(cx, cy + 12)
-          ..lineTo(cx + 9, cy - 3),
+          ..moveTo(cx - 9, cy - 3 - bob)
+          ..lineTo(cx, cy + 12 - bob)
+          ..lineTo(cx + 9, cy - 3 - bob),
         stroke,
       );
     } else if (scene == 1) {
-      // Map grid + block & red exclusion zone
+      // Animated campus map grid + pulsing block & red exclusion zone
       for (var i = -2; i <= 2; i++) {
         canvas.drawLine(
           Offset(cx + i * 24, cy - 54),
@@ -1818,7 +1848,7 @@ class _VectorScenePainter extends CustomPainter {
           subtle,
         );
       }
-      canvas.drawCircle(Offset(cx - 16, cy - 10), 28, stroke);
+      canvas.drawCircle(Offset(cx - 16, cy - 10), 26 * pulse, stroke);
       final red = Paint()
         ..color = const Color(0xFFFF6B6B)
         ..style = PaintingStyle.stroke
@@ -1827,7 +1857,7 @@ class _VectorScenePainter extends CustomPainter {
       canvas.drawLine(Offset(cx + 16, cy + 10), Offset(cx + 32, cy + 26), red);
       canvas.drawLine(Offset(cx + 32, cy + 10), Offset(cx + 16, cy + 26), red);
     } else {
-      // Shield + SHA-256 chain checkmark
+      // Animated shield + SHA-256 chain + glowing check
       final s = size.shortestSide * 0.34;
       final shield = Path()
         ..moveTo(cx, cy - s)
@@ -1843,13 +1873,17 @@ class _VectorScenePainter extends CustomPainter {
           ..lineTo(cx + s * 0.36, cy - s * 0.24),
         stroke,
       );
-      canvas.drawCircle(Offset(cx, cy - s * 0.45), 3.5, accent);
+      canvas.drawCircle(
+        Offset(cx, cy - s * 0.45),
+        3.5 * pulse,
+        accent,
+      );
     }
   }
 
   @override
   bool shouldRepaint(covariant _VectorScenePainter oldDelegate) =>
-      oldDelegate.scene != scene;
+      oldDelegate.scene != scene || oldDelegate.animation != animation;
 }
 
 class _FacilityCard extends StatelessWidget {
@@ -1857,13 +1891,15 @@ class _FacilityCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.color,
-    required this.icon,
+    required this.scene,
+    this.animation,
   });
 
   final String title;
   final String subtitle;
   final Color color;
-  final IconData icon;
+  final int scene;
+  final Animation<double>? animation;
 
   @override
   Widget build(BuildContext context) {
@@ -1881,7 +1917,8 @@ class _FacilityCard extends StatelessWidget {
               child: CustomPaint(
                 size: const Size(double.infinity, double.infinity),
                 painter: _VectorScenePainter(
-                  scene: icon == Icons.block ? 1 : 0,
+                  scene: scene,
+                  animation: animation,
                 ),
               ),
             ),

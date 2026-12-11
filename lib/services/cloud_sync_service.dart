@@ -27,7 +27,7 @@ class CloudSyncService {
     if (!AppConfig.isSupabaseConfigured || _initialized) return;
     await Supabase.initialize(
       url: AppConfig.supabaseUrl,
-      anonKey: AppConfig.supabaseAnonKey,
+      publishableKey: AppConfig.supabaseAnonKey,
     );
     _initialized = true;
   }
