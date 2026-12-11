@@ -209,6 +209,12 @@ Wednesday 11:00-12:00 Calculus
 
       final fromPlain = parseCoordinatesFromText('28.5450, 77.1926');
       expect(fromPlain, isNotNull);
+
+      final from3d4d = parseCoordinatesFromText(
+        'https://www.google.com/maps/place/Campus/data=!3m1!4b1!4m6!3m5!1s0x0!8m2!3d28.545012!4d77.192634',
+      );
+      expect(from3d4d, isNotNull);
+      expect(from3d4d!.lat, closeTo(28.545012, 0.0001));
     });
 
     test('exclusion zone blocks matching campus zone', () {

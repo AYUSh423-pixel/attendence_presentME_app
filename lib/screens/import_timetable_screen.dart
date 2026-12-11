@@ -7,6 +7,7 @@ import '../models/subject.dart';
 import '../models/timetable_slot.dart';
 import '../providers/app_providers.dart';
 import '../services/ai_timetable_service.dart';
+import '../services/cloud_sync_service.dart';
 
 class ImportTimetableScreen extends ConsumerStatefulWidget {
   const ImportTimetableScreen({super.key, this.onTimetableChanged});
@@ -45,6 +46,7 @@ class _ImportTimetableScreenState extends ConsumerState<ImportTimetableScreen> {
       final lower = image.name.toLowerCase();
       final mime = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
 
+      await CloudSyncService.instance.uploadTimetableImage(bytes, mime);
       final extracted = await AiTimetableService.extractFromImage(
         imageBytes: bytes,
         mimeType: mime,

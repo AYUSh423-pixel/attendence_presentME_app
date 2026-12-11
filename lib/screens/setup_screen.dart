@@ -12,9 +12,10 @@ import '../models/timetable_slot.dart';
 import '../providers/app_providers.dart';
 import '../services/cloud_sync_service.dart';
 import 'import_timetable_screen.dart';
-import 'map_zone_picker_screen.dart';
+import 'map_zone_picker_screen.dart' deferred as map_picker;
+import 'onboarding_screen.dart';
 import 'permissions_screen.dart';
-import 'terms_privacy_screen.dart';
+import 'terms_privacy_screen.dart' deferred as terms_page;
 
 class SetupScreen extends ConsumerWidget {
   const SetupScreen({
@@ -58,14 +59,33 @@ class SetupScreen extends ConsumerWidget {
           ),
         Card(
           child: ListTile(
-            leading: const Icon(Icons.policy_outlined),
-            title: const Text('Terms & Privacy Policy'),
+            leading: const Icon(Icons.play_circle_outline),
+            title: const Text('App Onboarding Tutorial'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const TermsPrivacyScreen(),
+                builder: (_) => OnboardingScreen(
+                  onLogin: () => Navigator.pop(context),
+                  onCreateAccount: () => Navigator.pop(context),
+                ),
               ),
             ),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.policy_outlined),
+            title: const Text('Terms & Privacy Policy'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await terms_page.loadLibrary();
+              if (!context.mounted) return;
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => terms_page.TermsPrivacyScreen(),
+                ),
+              );
+            },
           ),
         ),
         Card(
@@ -428,9 +448,11 @@ class SetupScreen extends ConsumerWidget {
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: () async {
-                      final picked = await Navigator.of(ctx).push<MapZonePickResult>(
-                        MaterialPageRoute<MapZonePickResult>(
-                          builder: (_) => MapZonePickerScreen(
+                      await map_picker.loadLibrary();
+                      if (!ctx.mounted) return;
+                      final picked = await Navigator.of(ctx).push<Map<String, dynamic>>(
+                        MaterialPageRoute<Map<String, dynamic>>(
+                          builder: (_) => map_picker.MapZonePickerScreen(
                             initialLat: lat,
                             initialLng: lng,
                             initialRadius:
@@ -443,13 +465,13 @@ class SetupScreen extends ConsumerWidget {
                       );
                       if (picked != null) {
                         setLocal(() {
-                          lat = picked.lat;
-                          lng = picked.lng;
-                          isExclusion = picked.isExclusion;
+                          lat = (picked['lat'] as num).toDouble();
+                          lng = (picked['lng'] as num).toDouble();
+                          isExclusion = picked['isExclusion'] as bool;
                           radiusCtrl.text =
-                              picked.radiusMeters.round().toString();
+                              (picked['radiusMeters'] as num).round().toString();
                           mapsCtrl.text =
-                              '${picked.lat.toStringAsFixed(6)}, ${picked.lng.toStringAsFixed(6)}';
+                              '${lat!.toStringAsFixed(6)}, ${lng!.toStringAsFixed(6)}';
                           errorMsg = null;
                         });
                       }
@@ -493,11 +515,37 @@ class SetupScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 TextField(
                   controller: mapsCtrl,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Paste Google Maps link or coordinates',
-                    hintText: 'https://maps.google.com/?q=28.54,77.19',
+                    hintText: 'https://maps.app.goo.gl/... or 28.54, 77.19',
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.link),
+                      tooltip: 'Resolve Maps link',
+                      onPressed: () async {
+                        setLocal(() {
+                          fetching = true;
+                          errorMsg = null;
+                        });
+                        final resolved = await resolveGoogleMapsLink(
+                          mapsCtrl.text.trim(),
+                        );
+                        setLocal(() {
+                          fetching = false;
+                          if (resolved != null) {
+                            lat = resolved.lat;
+                            lng = resolved.lng;
+                            mapsCtrl.text =
+                                '${resolved.lat.toStringAsFixed(6)}, ${resolved.lng.toStringAsFixed(6)}';
+                          } else {
+                            errorMsg = kIsWeb
+                                ? 'On Web, paste full @lat,lng URL or use Pick on In-App Map.'
+                                : 'Could not extract coordinates from that link.';
+                          }
+                        });
+                      },
+                    ),
                   ),
-                  onChanged: (val) {
+                  onChanged: (val) async {
                     final parsed = parseCoordinatesFromText(val);
                     if (parsed != null) {
                       setLocal(() {
@@ -505,6 +553,17 @@ class SetupScreen extends ConsumerWidget {
                         lng = parsed.lng;
                         errorMsg = null;
                       });
+                    } else if (val.contains('http') && !kIsWeb) {
+                      final resolved = await resolveGoogleMapsLink(val.trim());
+                      if (resolved != null) {
+                        setLocal(() {
+                          lat = resolved.lat;
+                          lng = resolved.lng;
+                          mapsCtrl.text =
+                              '${resolved.lat.toStringAsFixed(6)}, ${resolved.lng.toStringAsFixed(6)}';
+                          errorMsg = null;
+                        });
+                      }
                     }
                   },
                 ),
@@ -526,7 +585,8 @@ class SetupScreen extends ConsumerWidget {
             ),
             FilledButton(
               onPressed: () async {
-                final parsed = parseCoordinatesFromText(mapsCtrl.text.trim());
+                final parsed = parseCoordinatesFromText(mapsCtrl.text.trim()) ??
+                    await resolveGoogleMapsLink(mapsCtrl.text.trim());
                 final finalLat = parsed?.lat ?? lat;
                 final finalLng = parsed?.lng ?? lng;
                 final radius = double.tryParse(radiusCtrl.text.trim()) ?? 150.0;

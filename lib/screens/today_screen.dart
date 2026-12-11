@@ -37,6 +37,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 
     setState(() => _checkingIn = true);
     try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        _showMsg('Turn on GPS / Location Services on your device first.', isError: true);
+        return;
+      }
       var perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) {
         perm = await Geolocator.requestPermission();
@@ -244,15 +249,17 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
+            color: const Color(0xFF1A1B18),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0xFF2F312B)),
             gradient: LinearGradient(
               colors: [
-                Theme.of(context).colorScheme.primary,
-                Theme.of(context).colorScheme.tertiary,
+                const Color(0xFFE2F14C).withValues(alpha: 0.16),
+                const Color(0xFF1A1B18),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(24),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -264,8 +271,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     Text(
                       'Overall Attendance',
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.onPrimary,
-                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
                           ),
                     ),
                     const SizedBox(height: 6),
@@ -275,10 +282,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           : '$attended / ${nonCancelled.length} classes • '
                               'Target ${settings.targetPercentage.round()}%',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onPrimary
-                                .withValues(alpha: 0.9),
+                            color: const Color(0xFF8C9088),
                           ),
                     ),
                   ],
@@ -289,7 +293,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     ? '--%'
                     : '${overall.percentage.toStringAsFixed(1)}%',
                 style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.onPrimary,
+                      color: const Color(0xFFE2F14C),
                       fontWeight: FontWeight.bold,
                     ),
               ),

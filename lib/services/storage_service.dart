@@ -27,6 +27,8 @@ class StorageService {
   static const String _settingsKey = 'app_settings';
   static const String _activeArrivalKey = 'active_arrival_iso';
   static const String _geminiApiKey = 'gemini_api_key';
+  static const String _onboardingKey = 'has_seen_onboarding';
+  static const String _dirtyProofsKey = 'dirty_proofs';
 
   bool _initialized = false;
 
@@ -151,16 +153,38 @@ class StorageService {
     await _metaBox.put(_geminiApiKey, key.trim());
   }
 
+  bool hasSeenOnboarding() {
+    if (!_initialized) return false;
+    return _metaBox.get(_onboardingKey) == 'true';
+  }
+
+  Future<void> setHasSeenOnboarding(bool seen) async {
+    if (!_initialized) return;
+    await _metaBox.put(_onboardingKey, seen ? 'true' : 'false');
+  }
+
   // --- Proof Records & Hash Chain ---
 
-  /// Reloads proofs from disk so writes made by background isolates
-  /// (geofence / WorkManager) become visible in the main UI isolate.
-  Future<void> reloadProofsFromDisk() async {
+  /// Reloads proofs from disk only when a background isolate marked them dirty.
+  Future<void> reloadProofsFromDisk({bool force = false}) async {
     if (!_initialized) return;
+    if (!force) {
+      if (Hive.isBoxOpen(_metaBoxName)) {
+        await Hive.box<String>(_metaBoxName).close();
+      }
+      await Hive.openBox<String>(_metaBoxName);
+      if (_metaBox.get(_dirtyProofsKey) != 'true') return;
+    }
     if (Hive.isBoxOpen(_proofsBoxName)) {
       await Hive.box<String>(_proofsBoxName).close();
     }
     await Hive.openBox<String>(_proofsBoxName);
+    await _metaBox.delete(_dirtyProofsKey);
+  }
+
+  Future<void> markProofsDirty() async {
+    if (!_initialized) return;
+    await _metaBox.put(_dirtyProofsKey, 'true');
   }
 
   /// Returns all proof records ordered chronologically (oldest first) so the

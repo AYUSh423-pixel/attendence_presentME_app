@@ -1,12 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:presentme/main.dart';
 
 void main() {
-  testWidgets('PresentMeApp renders navigation shell', (tester) async {
+  testWidgets('HomeShell renders navigation shell', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(
-        child: PresentMeApp(),
+        child: MaterialApp(home: HomeShell()),
       ),
     );
     expect(find.text('PresentMe • Today'), findsOneWidget);

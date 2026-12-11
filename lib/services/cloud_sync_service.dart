@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
@@ -38,30 +40,67 @@ class CloudSyncService {
     await pullAllToLocal();
   }
 
-  Future<void> signUp({
+  Future<bool> signUp({
     required String email,
     required String password,
     required String fullName,
     required String university,
     required bool mlTrainingConsent,
   }) async {
-    final res = await _client.auth.signUp(email: email, password: password);
-    final user = res.user;
-    if (user != null) {
-      await _client.from('profiles').upsert({
-        'id': user.id,
-        'email': email,
+    final res = await _client.auth.signUp(
+      email: email,
+      password: password,
+      data: {
         'full_name': fullName,
         'university': university,
         'ml_training_consent': mlTrainingConsent,
-        'accepted_terms_at': DateTime.now().toUtc().toIso8601String(),
-      });
-    }
+      },
+    );
+    // Returns true if immediately signed in (session active); false if email
+    // confirmation is required before signing in.
+    return res.session != null;
   }
 
   Future<void> signOut() async {
     if (!isEnabled) return;
     await _client.auth.signOut();
+  }
+
+  Future<void> resetPassword(String email) async {
+    if (!isEnabled) return;
+    await _client.auth.resetPasswordForEmail(email);
+  }
+
+  Future<void> verifyRecoveryOtpAndUpdatePassword({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    if (!isEnabled) return;
+    await _client.auth.verifyOTP(
+      email: email,
+      token: token,
+      type: OtpType.recovery,
+    );
+    await _client.auth.updateUser(UserAttributes(password: newPassword));
+  }
+
+  /// Stores uploaded timetable screenshots in private Supabase Storage.
+  Future<void> uploadTimetableImage(Uint8List bytes, String mimeType) async {
+    final user = currentUser;
+    if (!isEnabled || user == null) return;
+    final ext = mimeType.contains('png') ? 'png' : 'jpg';
+    final path =
+        '${user.id}/timetable_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    try {
+      await _client.storage.from('timetables').uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: mimeType, upsert: true),
+          );
+    } catch (_) {
+      // Bucket may not be created yet; do not block AI timetable extraction.
+    }
   }
 
   Future<void> deleteAccountAndData() async {

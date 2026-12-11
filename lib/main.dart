@@ -6,6 +6,8 @@ import 'providers/app_providers.dart';
 import 'screens/auth_screen.dart';
 import 'screens/backup_screen.dart';
 import 'screens/history_screen.dart';
+import 'screens/landing_home_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/stats_screen.dart';
 import 'screens/today_screen.dart';
@@ -25,6 +27,8 @@ Future<void> main() async {
   runApp(const ProviderScope(child: PresentMeApp()));
 }
 
+enum _EntryView { landing, onboarding, auth, app }
+
 class PresentMeApp extends StatefulWidget {
   const PresentMeApp({super.key});
 
@@ -33,21 +37,64 @@ class PresentMeApp extends StatefulWidget {
 }
 
 class _PresentMeAppState extends State<PresentMeApp> {
+  late _EntryView _view = _initialView();
+  bool _authSignUp = false;
+
+  _EntryView _initialView() {
+    final authed =
+        !CloudSyncService.instance.isEnabled ||
+        CloudSyncService.instance.currentUser != null;
+    if (kIsWeb) {
+      return authed && StorageService.instance.hasSeenOnboarding()
+          ? _EntryView.app
+          : _EntryView.landing;
+    }
+    if (!StorageService.instance.hasSeenOnboarding()) {
+      return _EntryView.onboarding;
+    }
+    return authed ? _EntryView.app : _EntryView.auth;
+  }
+
+  void _finishOnboarding({required bool signUp}) {
+    StorageService.instance.setHasSeenOnboarding(true);
+    setState(() {
+      _authSignUp = signUp;
+      _view = CloudSyncService.instance.isEnabled &&
+              CloudSyncService.instance.currentUser == null
+          ? _EntryView.auth
+          : _EntryView.app;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final needsAuth =
-        CloudSyncService.instance.isEnabled &&
-        CloudSyncService.instance.currentUser == null;
+    final home = switch (_view) {
+      _EntryView.landing => LandingHomeScreen(
+          onOpenWebApp: () => _finishOnboarding(signUp: false),
+          onOpenTutorial: () => setState(() => _view = _EntryView.onboarding),
+        ),
+      _EntryView.onboarding => OnboardingScreen(
+          onLogin: () => _finishOnboarding(signUp: false),
+          onCreateAccount: () => _finishOnboarding(signUp: true),
+        ),
+      _EntryView.auth => AuthScreen(
+          initialSignUp: _authSignUp,
+          onAuthenticated: () => setState(() => _view = _EntryView.app),
+        ),
+      _EntryView.app => HomeShell(
+          onSignedOut: () => setState(
+            () => _view = kIsWeb ? _EntryView.landing : _EntryView.auth,
+          ),
+        ),
+    };
 
     return MaterialApp(
       title: 'PresentMe',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
+      theme: AppTheme.dark(),
       darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
-      home: needsAuth
-          ? AuthScreen(onAuthenticated: () => setState(() {}))
-          : HomeShell(onSignedOut: () => setState(() {})),
+      themeMode: ThemeMode.dark,
+      home: home,
     );
   }
 }
@@ -93,7 +140,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 
   Future<void> _syncNow() async {
-    await ref.read(proofsProvider.notifier).reloadFromDisk();
+    await ref.read(proofsProvider.notifier).reloadFromDisk(force: true);
     if (CloudSyncService.instance.isEnabled &&
         CloudSyncService.instance.currentUser != null) {
       await CloudSyncService.instance.pushAllFromLocal();

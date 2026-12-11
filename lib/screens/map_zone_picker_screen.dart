@@ -220,14 +220,12 @@ class _MapZonePickerScreenState extends State<MapZonePickerScreen> {
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: () {
-                      Navigator.of(context).pop(
-                        MapZonePickResult(
-                          lat: _pin.latitude,
-                          lng: _pin.longitude,
-                          radiusMeters: _radius,
-                          isExclusion: _isExclusion,
-                        ),
-                      );
+                      Navigator.of(context).pop(<String, dynamic>{
+                        'lat': _pin.latitude,
+                        'lng': _pin.longitude,
+                        'radiusMeters': _radius,
+                        'isExclusion': _isExclusion,
+                      });
                     },
                     icon: const Icon(Icons.check),
                     label: const Text('Use This Map Pin'),

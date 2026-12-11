@@ -80,6 +80,7 @@ Future<void> geofenceCallback(GeofenceCallbackParams params) async {
           proofCode: '',
         ),
       );
+      await storage.markProofsDirty();
     }
   } else if (params.event == GeofenceEvent.exit) {
     final arrival = storage.getActiveArrival();
@@ -171,6 +172,7 @@ void workmanagerCallbackDispatcher() {
           proofCode: '',
         ),
       );
+      await storage.markProofsDirty();
       await NotificationService.instance.showMissingProofAlert(subjectName);
       return true;
     }
@@ -229,6 +231,7 @@ Future<bool> _tryRecordScheduledPresent({
       proofCode: '',
     ),
   );
+  await storage.markProofsDirty();
   return true;
 }
 

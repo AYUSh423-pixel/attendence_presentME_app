@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
 import '../models/campus_zone.dart';
 
 class ZoneMatch {
@@ -75,15 +78,54 @@ Uri googleMapsUri(double lat, double lng) {
   return Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
 }
 
-/// Parses `(lat, lng)` from a Google Maps URL (e.g. `@28.545,77.192` or
-/// `?q=28.545,77.192`) or a plain `"lat, lng"` string.
+/// Parses `(lat, lng)` from a Google Maps URL (e.g. `@28.545,77.192`,
+/// `?q=28.545,77.192`, `!3d28.545!4d77.192`, `%2C`-encoded) or plain `"lat, lng"`.
 ({double lat, double lng})? parseCoordinatesFromText(String input) {
+  final normalized = Uri.decodeFull(input);
+  final dataMatch = RegExp(
+    r'!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)',
+  ).firstMatch(normalized);
+  if (dataMatch != null) {
+    final lat = double.tryParse(dataMatch.group(1)!);
+    final lng = double.tryParse(dataMatch.group(2)!);
+    if (lat != null &&
+        lng != null &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180) {
+      return (lat: lat, lng: lng);
+    }
+  }
+
   final regex = RegExp(r'(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)');
-  final match = regex.firstMatch(input);
+  final match = regex.firstMatch(normalized);
   if (match == null) return null;
   final lat = double.tryParse(match.group(1)!);
   final lng = double.tryParse(match.group(2)!);
   if (lat == null || lng == null) return null;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return (lat: lat, lng: lng);
+}
+
+/// Resolves direct coordinates OR short Google Maps links (`maps.app.goo.gl`).
+Future<({double lat, double lng})?> resolveGoogleMapsLink(String input) async {
+  final direct = parseCoordinatesFromText(input);
+  if (direct != null) return direct;
+
+  final urlMatch = RegExp(r'https?://\S+').firstMatch(input.trim());
+  if (urlMatch == null || kIsWeb) return null;
+
+  try {
+    final uri = Uri.parse(urlMatch.group(0)!);
+    final res = await http.get(
+      uri,
+      headers: {'User-Agent': 'Mozilla/5.0'},
+    ).timeout(const Duration(seconds: 8));
+    final finalUrl = res.request?.url.toString() ?? '';
+    return parseCoordinatesFromText(finalUrl) ??
+        parseCoordinatesFromText(res.body);
+  } catch (_) {
+    return null;
+  }
 }

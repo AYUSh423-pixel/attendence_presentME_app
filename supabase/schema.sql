@@ -1,4 +1,4 @@
--- PresentMe Production Schema (Postgres + RLS + ML Training Dataset View)
+-- PresentMe Production Schema (Postgres + RLS + Auto-Profile Trigger + ML View)
 -- Run this in Supabase SQL Editor.
 
 create extension if not exists pgcrypto;
@@ -16,10 +16,50 @@ create table if not exists public.profiles (
 
 alter table public.profiles enable row level security;
 
+drop policy if exists "Users manage own profile" on public.profiles;
 create policy "Users manage own profile"
   on public.profiles for all
+  to authenticated
   using (auth.uid() = id)
   with check (auth.uid() = id);
+
+-- Automatically create profile row on auth.users insert (works even when email confirmation is enabled)
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (
+    id,
+    email,
+    full_name,
+    university,
+    ml_training_consent,
+    accepted_terms_at
+  )
+  values (
+    new.id,
+    coalesce(new.email, ''),
+    coalesce(new.raw_user_meta_data->>'full_name', ''),
+    coalesce(new.raw_user_meta_data->>'university', ''),
+    coalesce((new.raw_user_meta_data->>'ml_training_consent')::boolean, true),
+    now()
+  )
+  on conflict (id) do update set
+    email = excluded.email,
+    full_name = excluded.full_name,
+    university = excluded.university,
+    ml_training_consent = excluded.ml_training_consent;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
 
 -- 2. Campus & Exclusion Zones
 create table if not exists public.campus_zones (
@@ -36,8 +76,10 @@ create table if not exists public.campus_zones (
 
 alter table public.campus_zones enable row level security;
 
+drop policy if exists "Users manage own zones" on public.campus_zones;
 create policy "Users manage own zones"
   on public.campus_zones for all
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -53,8 +95,10 @@ create table if not exists public.subjects (
 
 alter table public.subjects enable row level security;
 
+drop policy if exists "Users manage own subjects" on public.subjects;
 create policy "Users manage own subjects"
   on public.subjects for all
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -75,8 +119,10 @@ create table if not exists public.timetable_slots (
 
 alter table public.timetable_slots enable row level security;
 
+drop policy if exists "Users manage own slots" on public.timetable_slots;
 create policy "Users manage own slots"
   on public.timetable_slots for all
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -105,14 +151,53 @@ create table if not exists public.proof_records (
   portal_status text not null default 'unmarked',
   previous_hash text not null,
   proof_code text not null,
+  server_received_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   primary key (user_id, id)
 );
 
+-- Enforce immutable server_received_at so clients cannot backdate proofs
+create or replace function public.set_proof_server_timestamp()
+returns trigger
+language plpgsql
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.server_received_at := now();
+  else
+    new.server_received_at := old.server_received_at;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_proof_server_timestamp on public.proof_records;
+create trigger trg_proof_server_timestamp
+  before insert or update on public.proof_records
+  for each row execute function public.set_proof_server_timestamp();
+
+-- AI Timetable Scan Rate-Limit Log (max 5/day per user)
+create table if not exists public.ai_scan_logs (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+alter table public.ai_scan_logs enable row level security;
+
+drop policy if exists "Users read/insert own ai scan logs" on public.ai_scan_logs;
+create policy "Users read/insert own ai scan logs"
+  on public.ai_scan_logs for all
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 alter table public.proof_records enable row level security;
 
+drop policy if exists "Users manage own proofs" on public.proof_records;
 create policy "Users manage own proofs"
   on public.proof_records for all
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -150,3 +235,15 @@ begin
   delete from auth.users where id = auth.uid();
 end;
 $$;
+
+-- 8. Private Storage Bucket for Timetable Screenshots
+insert into storage.buckets (id, name, public)
+values ('timetables', 'timetables', false)
+on conflict (id) do nothing;
+
+drop policy if exists "Users upload own timetables" on storage.objects;
+create policy "Users upload own timetables"
+  on storage.objects for all
+  to authenticated
+  using (bucket_id = 'timetables' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'timetables' and (storage.foldername(name))[1] = auth.uid()::text);

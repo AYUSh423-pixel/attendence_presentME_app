@@ -30,6 +30,15 @@ class AiTimetableService {
       },
     );
 
+    if (res.status != 200) {
+      final errMap = res.data is Map<String, dynamic>
+          ? res.data as Map<String, dynamic>
+          : null;
+      throw Exception(
+        errMap?['error'] ?? 'AI server returned HTTP ${res.status}',
+      );
+    }
+
     final data = res.data as Map<String, dynamic>?;
     if (data == null || data['error'] != null) {
       throw Exception(data?['error'] ?? 'AI extraction failed');
