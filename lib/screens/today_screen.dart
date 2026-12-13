@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -10,12 +12,16 @@ import '../core/slot_status_logic.dart';
 import '../models/proof_record.dart';
 import '../models/timetable_slot.dart';
 import '../providers/app_providers.dart';
+import '../services/storage_service.dart';
+import '../widgets/liquid_progress_card.dart';
+import '../widgets/timetable_subject_card.dart';
+import 'import_timetable_screen.dart';
 import 'proof_screen.dart';
 
-enum _ManualAction { present, absent, cancelled, revert }
-
 class TodayScreen extends ConsumerStatefulWidget {
-  const TodayScreen({super.key});
+  const TodayScreen({super.key, this.onNavigateToHistory});
+
+  final VoidCallback? onNavigateToHistory;
 
   @override
   ConsumerState<TodayScreen> createState() => _TodayScreenState();
@@ -23,6 +29,23 @@ class TodayScreen extends ConsumerStatefulWidget {
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
   bool _checkingIn = false;
+  Timer? _clockTimer;
+  final Set<String> _activeAnimationIds = <String>{};
+  int? _selectedWeekday;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _checkInNow(
     TimetableSlot slot,
@@ -115,22 +138,22 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     TimetableSlot slot,
     String subjectName,
     DateTime targetDate,
-    _ManualAction action,
+    TimetableManualAction action,
   ) async {
     final dateKey = formatDateKey(targetDate);
     final recordId = buildRecordId(dateKey, slot.id);
 
-    if (action == _ManualAction.revert) {
+    if (action == TimetableManualAction.revert) {
       await ref.read(proofsProvider.notifier).deleteProof(recordId);
       _showMsg('Reverted $subjectName to automatic detection.');
       return;
     }
 
     final status = switch (action) {
-      _ManualAction.present => SlotStatus.present,
-      _ManualAction.absent => SlotStatus.absentNoProof,
-      _ManualAction.cancelled => SlotStatus.cancelled,
-      _ManualAction.revert => SlotStatus.upcoming,
+      TimetableManualAction.present => SlotStatus.present,
+      TimetableManualAction.absent => SlotStatus.absentNoProof,
+      TimetableManualAction.cancelled => SlotStatus.cancelled,
+      TimetableManualAction.revert => SlotStatus.upcoming,
     };
 
     final now = DateTime.now();
@@ -160,10 +183,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     }
 
     final label = switch (action) {
-      _ManualAction.present => 'Present (MANUAL, no GPS proof)',
-      _ManualAction.absent => 'Absent (MANUAL)',
-      _ManualAction.cancelled => 'Cancelled (MANUAL)',
-      _ManualAction.revert => '',
+      TimetableManualAction.present => 'Present (MANUAL, no GPS proof)',
+      TimetableManualAction.absent => 'Absent (MANUAL)',
+      TimetableManualAction.cancelled => 'Cancelled (MANUAL)',
+      TimetableManualAction.revert => '',
     };
     _showMsg('Marked $subjectName as $label.');
   }
@@ -181,11 +204,20 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   ({DateTime date, List<TimetableSlot> slots, bool isFuture}) _resolveDisplayDay(
     DateTime now,
     List<TimetableSlot> allSlots,
+    Map<String, ProofRecord> proofMap,
   ) {
     final nowMins = minutesSinceMidnight(now);
-    final remainingToday = allSlots
-        .where((s) => s.dayOfWeek == now.weekday && s.endMinutes >= nowMins)
-        .toList();
+    final todayKey = formatDateKey(now);
+    final remainingToday = allSlots.where((s) {
+      if (s.dayOfWeek != now.weekday) return false;
+      if (s.endMinutes >= nowMins) return true;
+      final rec = proofMap[buildRecordId(todayKey, s.id)];
+      if (rec != null && rec.status == SlotStatus.present) {
+        return _activeAnimationIds.contains(rec.id) ||
+            !StorageService.instance.hasSeenSuccessAnimation(rec.id);
+      }
+      return false;
+    }).toList();
 
     if (remainingToday.isNotEmpty) {
       return (date: now, slots: remainingToday, isFuture: false);
@@ -207,6 +239,20 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     return (date: now, slots: const <TimetableSlot>[], isFuture: false);
   }
 
+  ({DateTime date, List<TimetableSlot> slots, bool isFuture})
+      _resolveSelectedWeekday(
+    DateTime now,
+    List<TimetableSlot> allSlots,
+    int weekday,
+  ) {
+    final diff = (weekday - now.weekday + 7) % 7;
+    final targetDate = DateTime(now.year, now.month, now.day).add(
+      Duration(days: diff),
+    );
+    final daySlots = allSlots.where((s) => s.dayOfWeek == weekday).toList();
+    return (date: targetDate, slots: daySlots, isFuture: diff > 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -215,10 +261,13 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final proofs = ref.watch(proofsProvider);
     final settings = ref.watch(settingsProvider);
 
-    final subjectMap = {for (final s in subjects) s.id: s.name};
+    final subjectById = {for (final s in subjects) s.id: s};
     final proofMap = {for (final p in proofs) p.id: p};
 
-    final display = _resolveDisplayDay(now, slots);
+    final autoDisplay = _resolveDisplayDay(now, slots, proofMap);
+    final display = _selectedWeekday == null
+        ? autoDisplay
+        : _resolveSelectedWeekday(now, slots, _selectedWeekday!);
     final displayKey = formatDateKey(display.date);
 
     final nonCancelled =
@@ -230,6 +279,30 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       total: nonCancelled.length,
       targetPercent: settings.targetPercentage,
     );
+
+    final overallTheme = nonCancelled.isEmpty || overall.percentage >= 80
+        ? LiquidProgressTheme.green
+        : (overall.percentage >= 75
+              ? LiquidProgressTheme.orange
+              : LiquidProgressTheme.red);
+
+    TimetableSlot? liveSlot;
+    for (final s in display.slots) {
+      final r = proofMap[buildRecordId(displayKey, s.id)];
+      if (computeSlotStatus(
+            slot: s,
+            date: display.date,
+            now: now,
+            record: r,
+          ) ==
+          SlotStatus.inProgress) {
+        liveSlot = s;
+        break;
+      }
+    }
+
+    final activeWeekday = display.date.weekday;
+    final nowMins = minutesSinceMidnight(now);
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -246,61 +319,62 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               ),
             ),
           ),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1A1B18),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFF2F312B)),
-            gradient: LinearGradient(
-              colors: [
-                const Color(0xFFE2F14C).withValues(alpha: 0.16),
-                const Color(0xFF1A1B18),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+        LiquidProgressCard(
+          title: 'Overall Attendance',
+          subtitle: nonCancelled.isEmpty
+              ? 'No recorded classes yet'
+              : '$attended / ${nonCancelled.length} classes',
+          progress: nonCancelled.isEmpty ? 0 : overall.percentage,
+          theme: overallTheme,
+          targetPercent: 75,
+          phaseSeed: 0.4,
+          speedMultiplier: 1.0,
+        ),
+        if (liveSlot != null) ...[
+          const SizedBox(height: 10),
+          Builder(
+            builder: (context) {
+              final s = liveSlot!;
+              final duration = (s.endMinutes - s.startMinutes).clamp(1, 1440);
+              final elapsed = (nowMins - s.startMinutes).clamp(0, duration);
+              final remaining = (s.endMinutes - nowMins).clamp(0, 1440);
+              final subjName =
+                  subjectById[s.subjectId]?.name ?? 'Live Lecture';
+              return LiquidProgressCard(
+                title: subjName,
+                subtitle: '$remaining MIN LEFT',
+                progress: (elapsed / duration) * 100.0,
+                theme: LiquidProgressTheme.blue,
+                phaseSeed: 2.7,
+                speedMultiplier: 1.15,
+              );
+            },
           ),
+        ],
+        const SizedBox(height: 14),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Overall Attendance',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      nonCancelled.isEmpty
-                          ? 'No recorded classes yet'
-                          : '$attended / ${nonCancelled.length} classes • '
-                              'Target ${settings.targetPercentage.round()}%',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: const Color(0xFF8C9088),
-                          ),
-                    ),
-                  ],
+              for (var day = 1; day <= 6; day++) ...[
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(TimetableSlot.dayName(day)),
+                    selected: activeWeekday == day &&
+                        (_selectedWeekday != null ||
+                            display.date.weekday == day),
+                    onSelected: (_) => setState(() {
+                      _selectedWeekday =
+                          (_selectedWeekday == day) ? null : day;
+                    }),
+                  ),
                 ),
-              ),
-              Text(
-                nonCancelled.isEmpty
-                    ? '--%'
-                    : '${overall.percentage.toStringAsFixed(1)}%',
-                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                      color: const Color(0xFFE2F14C),
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Text(
           display.isFuture
               ? 'Next Up (${TimetableSlot.dayName(display.date.weekday)}, $displayKey)'
@@ -309,147 +383,132 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         ),
         const SizedBox(height: 8),
         if (display.slots.isEmpty)
-          const Card(
+          Card(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No classes scheduled. Add slots in Setup.'),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    slots.isEmpty
+                        ? 'No timetable added yet.'
+                        : 'No classes scheduled for ${TimetableSlot.dayName(display.date.weekday)}.',
+                  ),
+                  if (slots.isEmpty) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ImportTimetableScreen(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.auto_awesome),
+                      label: const Text('Scan Timetable Photo'),
+                    ),
+                  ],
+                ],
+              ),
             ),
           )
         else
-          ...display.slots.map((slot) {
-            final subjName = subjectMap[slot.subjectId] ?? 'Unknown Subject';
-            final record = proofMap[buildRecordId(displayKey, slot.id)];
-            final status = computeSlotStatus(
-              slot: slot,
-              date: display.date,
-              now: now,
-              record: record,
-            );
-            final details = slot.detailsSummary;
+          ScatteredTimetableDeck(
+            checkingIn: _checkingIn,
+            entries: List.generate(display.slots.length, (i) {
+              final slot = display.slots[i];
+              final subj = subjectById[slot.subjectId];
+              final subjName = subj?.name ?? 'Unknown Subject';
+              final subjCode = subj?.code ?? '';
+              final record = proofMap[buildRecordId(displayKey, slot.id)];
+              final status = computeSlotStatus(
+                slot: slot,
+                date: display.date,
+                now: now,
+                record: record,
+              );
 
-            return Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            subjName,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        _StatusChip(status: status, record: record),
-                      ],
+              final slotDay = DateTime(
+                display.date.year,
+                display.date.month,
+                display.date.day,
+              );
+              final todayDay = DateTime(now.year, now.month, now.day);
+              final hasClassEnded =
+                  slotDay.isBefore(todayDay) ||
+                  (slotDay.isAtSameMomentAs(todayDay) &&
+                      minutesSinceMidnight(now) > slot.endMinutes);
+              final isPresentConfirmed =
+                  record != null && status == SlotStatus.present;
+              final shouldTriggerSuccess =
+                  hasClassEnded &&
+                  isPresentConfirmed &&
+                  !StorageService.instance.hasSeenSuccessAnimation(record.id);
+
+              final isLive = status == SlotStatus.inProgress;
+              final hasLiveSlot = display.slots.any((s) {
+                final r = proofMap[buildRecordId(displayKey, s.id)];
+                return computeSlotStatus(
+                      slot: s,
+                      date: display.date,
+                      now: now,
+                      record: r,
+                    ) ==
+                    SlotStatus.inProgress;
+              });
+              final firstUpcomingIdx = display.slots.indexWhere((s) {
+                final r = proofMap[buildRecordId(displayKey, s.id)];
+                return computeSlotStatus(
+                      slot: s,
+                      date: display.date,
+                      now: now,
+                      record: r,
+                    ) ==
+                    SlotStatus.upcoming;
+              });
+              final isNextUp = !hasLiveSlot && i == firstUpcomingIdx;
+
+              return ScatteredSlotEntry(
+                slot: slot,
+                subjectName: subjName,
+                subjectCode: subjCode,
+                status: status,
+                record: record,
+                isLive: isLive,
+                isNextUp: isNextUp,
+                isFutureDay: display.isFuture,
+                shouldTriggerSuccess: shouldTriggerSuccess,
+                onMarkSuccessSeen: () {
+                  if (record == null) return;
+                  _activeAnimationIds.add(record.id);
+                  StorageService.instance.markSuccessAnimationSeen(record.id);
+                },
+                onSuccessCompleted: () {
+                  if (record != null) {
+                    _activeAnimationIds.remove(record.id);
+                  }
+                  if (mounted) {
+                    setState(() {});
+                    widget.onNavigateToHistory?.call();
+                  }
+                },
+                onCheckIn: () => _checkInNow(slot, subjName, display.date),
+                onShowProof: () {
+                  if (record == null) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ProofScreen(record: record),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      details.isEmpty
-                          ? slot.formattedTimeRange
-                          : '${slot.formattedTimeRange} • $details',
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (record != null)
-                          FilledButton.tonalIcon(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ProofScreen(record: record),
-                              ),
-                            ),
-                            icon: const Icon(Icons.verified_outlined),
-                            label: const Text('Show proof'),
-                          ),
-                        if (!display.isFuture &&
-                            status != SlotStatus.present &&
-                            status != SlotStatus.cancelled)
-                          FilledButton.icon(
-                            onPressed: _checkingIn
-                                ? null
-                                : () => _checkInNow(
-                                      slot,
-                                      subjName,
-                                      display.date,
-                                    ),
-                            icon: const Icon(Icons.my_location),
-                            label: const Text('Check in now'),
-                          ),
-                        PopupMenuButton<_ManualAction>(
-                          onSelected: (action) => _handleManualAction(
-                            slot,
-                            subjName,
-                            display.date,
-                            action,
-                          ),
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(
-                              value: _ManualAction.present,
-                              child: Text('I was there (MANUAL)'),
-                            ),
-                            const PopupMenuItem(
-                              value: _ManualAction.absent,
-                              child: Text('I was absent (MANUAL)'),
-                            ),
-                            const PopupMenuItem(
-                              value: _ManualAction.cancelled,
-                              child: Text('Class cancelled (MANUAL)'),
-                            ),
-                            if (record != null)
-                              const PopupMenuItem(
-                                value: _ManualAction.revert,
-                                child: Text('Revert to Auto-Detect'),
-                              ),
-                          ],
-                          child: const OutlinedButton(
-                            onPressed: null,
-                            child: Text('Manual...'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  );
+                },
+                onManualAction: (action) => _handleManualAction(
+                  slot,
+                  subjName,
+                  display.date,
+                  action,
                 ),
-              ),
-            );
-          }),
+              );
+            }),
+          ),
       ],
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status, this.record});
-
-  final SlotStatus status;
-  final ProofRecord? record;
-
-  @override
-  Widget build(BuildContext context) {
-    final (Color color, String label) = switch (status) {
-      SlotStatus.upcoming => (Colors.blueGrey, 'Upcoming'),
-      SlotStatus.inProgress => (Colors.orange, 'In progress'),
-      SlotStatus.present => (
-          Colors.green,
-          record?.source == ProofSource.manual ? 'Present (MANUAL)' : 'Present',
-        ),
-      SlotStatus.absentNoProof => (
-          Colors.red,
-          record?.source == ProofSource.manual
-              ? 'Absent (MANUAL)'
-              : 'Absent-no proof',
-        ),
-      SlotStatus.cancelled => (Colors.grey, 'Cancelled'),
-    };
-    return Chip(
-      label: Text(label),
-      backgroundColor: color.withValues(alpha: 0.15),
-      side: BorderSide.none,
     );
   }
 }

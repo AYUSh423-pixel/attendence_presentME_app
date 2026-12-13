@@ -16,6 +16,8 @@ import 'services/background_service.dart';
 import 'services/cloud_sync_service.dart';
 import 'services/storage_service.dart';
 import 'theme/app_theme.dart';
+import 'widgets/animated_bottom_nav.dart';
+import 'widgets/liquid_progress_card.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -111,6 +113,7 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell>
     with WidgetsBindingObserver {
   int _index = 0;
+  bool _syncing = false;
 
   static const _titles = [
     'Today',
@@ -140,22 +143,32 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 
   Future<void> _syncNow() async {
-    await ref.read(proofsProvider.notifier).reloadFromDisk(force: true);
-    if (CloudSyncService.instance.isEnabled &&
-        CloudSyncService.instance.currentUser != null) {
-      await CloudSyncService.instance.pushAllFromLocal();
-      await CloudSyncService.instance.pullAllToLocal();
-      ref.read(zonesProvider.notifier).refresh();
-      ref.read(subjectsProvider.notifier).refresh();
-      ref.read(slotsProvider.notifier).refresh();
-      ref.read(proofsProvider.notifier).refresh();
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      await ref.read(proofsProvider.notifier).reloadFromDisk(force: true);
+      if (CloudSyncService.instance.isEnabled &&
+          CloudSyncService.instance.currentUser != null) {
+        await CloudSyncService.instance.pushAllFromLocal();
+        await CloudSyncService.instance.pullAllToLocal();
+        ref.read(zonesProvider.notifier).refresh();
+        ref.read(subjectsProvider.notifier).refresh();
+        ref.read(slotsProvider.notifier).refresh();
+        ref.read(proofsProvider.notifier).refresh();
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      const TodayScreen(),
+      TodayScreen(
+        onNavigateToHistory: () {
+          if (mounted) setState(() => _index = 1);
+        },
+      ),
       const HistoryScreen(),
       const StatsScreen(),
       const WeeklyReportScreen(),
@@ -169,47 +182,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
     ];
 
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         title: Text('PresentMe • ${_titles[_index]}'),
         actions: [
           IconButton(
             icon: const Icon(Icons.sync),
             tooltip: 'Sync & refresh',
-            onPressed: _syncNow,
+            onPressed: _syncing ? null : _syncNow,
           ),
         ],
+        bottom: _syncing
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(5),
+                child: SlimLiquidWaveBar(height: 5),
+              )
+            : null,
       ),
       body: SafeArea(child: pages[_index]),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: AnimatedBottomNav(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.today_outlined),
-            selectedIcon: Icon(Icons.today),
-            label: 'Today',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history),
-            label: 'History',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart),
-            label: 'Stats',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.summarize_outlined),
-            selectedIcon: Icon(Icons.summarize),
-            label: 'Report',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune),
-            label: 'Setup',
-          ),
-        ],
       ),
     );
   }

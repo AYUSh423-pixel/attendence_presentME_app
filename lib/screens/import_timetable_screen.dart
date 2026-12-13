@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +10,10 @@ import '../models/timetable_slot.dart';
 import '../providers/app_providers.dart';
 import '../services/ai_timetable_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../widgets/dot_matrix_thinking_pill.dart';
+import '../widgets/gooey_upload.dart';
+
+enum _AiScanStage { idle, picking, uploading, uploadedTick, extracting, done, error }
 
 class ImportTimetableScreen extends ConsumerStatefulWidget {
   const ImportTimetableScreen({super.key, this.onTimetableChanged});
@@ -24,6 +30,11 @@ class _ImportTimetableScreenState extends ConsumerState<ImportTimetableScreen> {
   List<ParsedTimetableEntry> _entries = [];
   bool _scanning = false;
   bool _saving = false;
+  _AiScanStage _scanStage = _AiScanStage.idle;
+  String? _scanError;
+  String? _fileName;
+  Uint8List? _thumbBytes;
+  double _uploadProgress = 0;
 
   @override
   void dispose() {
@@ -31,8 +42,23 @@ class _ImportTimetableScreenState extends ConsumerState<ImportTimetableScreen> {
     super.dispose();
   }
 
+  void _resetScan() {
+    if (_scanning) return;
+    setState(() {
+      _scanStage = _AiScanStage.idle;
+      _scanError = null;
+      _uploadProgress = 0;
+    });
+  }
+
   Future<void> _pickAndExtractWithAi() async {
-    setState(() => _scanning = true);
+    if (_scanning) return;
+    setState(() {
+      _scanning = true;
+      _scanStage = _AiScanStage.picking;
+      _scanError = null;
+      _uploadProgress = 12;
+    });
     try {
       final picker = ImagePicker();
       final image = await picker.pickImage(
@@ -40,24 +66,59 @@ class _ImportTimetableScreenState extends ConsumerState<ImportTimetableScreen> {
         maxWidth: 1800,
         maxHeight: 1800,
       );
-      if (image == null) return;
+      if (image == null) {
+        if (mounted) {
+          setState(() {
+            _scanStage = _AiScanStage.idle;
+            _uploadProgress = 0;
+          });
+        }
+        return;
+      }
 
       final bytes = await image.readAsBytes();
       final lower = image.name.toLowerCase();
       final mime = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
 
+      if (mounted) {
+        setState(() {
+          _fileName = image.name;
+          _thumbBytes = bytes;
+          _scanStage = _AiScanStage.uploading;
+          _uploadProgress = 58;
+        });
+      }
+
       await CloudSyncService.instance.uploadTimetableImage(bytes, mime);
+      if (!mounted) return;
+      setState(() {
+        _scanStage = _AiScanStage.uploadedTick;
+        _uploadProgress = 100;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 950));
+      if (!mounted) return;
+
+      setState(() => _scanStage = _AiScanStage.extracting);
       final extracted = await AiTimetableService.extractFromImage(
         imageBytes: bytes,
         mimeType: mime,
       );
 
       if (!mounted) return;
-      setState(() => _entries = extracted);
+      setState(() {
+        _entries = extracted;
+        _scanStage = _AiScanStage.done;
+      });
       if (extracted.isEmpty) {
         _showMsg('AI could not find class slots in that image.');
       }
     } catch (e) {
+      if (mounted) {
+        setState(() {
+          _scanStage = _AiScanStage.error;
+          _scanError = '$e';
+        });
+      }
       _showMsg('AI extraction failed: $e', isError: true);
     } finally {
       if (mounted) setState(() => _scanning = false);
@@ -131,6 +192,37 @@ class _ImportTimetableScreenState extends ConsumerState<ImportTimetableScreen> {
     );
   }
 
+  Widget _buildAiProgressPill() {
+    if (_scanStage == _AiScanStage.extracting) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 14),
+        child: DotMatrixThinkingPill(label: 'Analyzing timetable'),
+      );
+    }
+
+    final stage = switch (_scanStage) {
+      _AiScanStage.idle => GooeyUploadStage.idle,
+      _AiScanStage.picking => GooeyUploadStage.compressing,
+      _AiScanStage.uploading => GooeyUploadStage.analyzing,
+      _AiScanStage.uploadedTick => GooeyUploadStage.success,
+      _AiScanStage.done => GooeyUploadStage.success,
+      _AiScanStage.error => GooeyUploadStage.error,
+      _AiScanStage.extracting => GooeyUploadStage.analyzing,
+    };
+
+    return GooeyUpload(
+      stage: stage,
+      progress: _uploadProgress,
+      fileName: _fileName,
+      thumbnailBytes: _thumbBytes,
+      classesFound: _scanStage == _AiScanStage.done ? _entries.length : null,
+      errorMessage: _scanError,
+      onTapUpload: _scanning ? null : _pickAndExtractWithAi,
+      onRetry: _pickAndExtractWithAi,
+      onCancel: _resetScan,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -155,17 +247,9 @@ class _ImportTimetableScreenState extends ConsumerState<ImportTimetableScreen> {
                     'blocks, and room numbers.',
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _scanning ? null : _pickAndExtractWithAi,
-                      icon: const Icon(Icons.auto_awesome),
-                      label: Text(
-                        _scanning
-                            ? 'Reading timetable with AI...'
-                            : 'Upload Screenshot & Extract',
-                      ),
-                    ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    child: _buildAiProgressPill(),
                   ),
                 ],
               ),

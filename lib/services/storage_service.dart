@@ -29,8 +29,10 @@ class StorageService {
   static const String _geminiApiKey = 'gemini_api_key';
   static const String _onboardingKey = 'has_seen_onboarding';
   static const String _dirtyProofsKey = 'dirty_proofs';
+  static const String _successAnimPrefix = 'success_anim_seen_';
 
   bool _initialized = false;
+  final Set<String> _sessionSeenAnimations = <String>{};
 
   Future<void> init() async {
     if (_initialized) return;
@@ -161,6 +163,18 @@ class StorageService {
   Future<void> setHasSeenOnboarding(bool seen) async {
     if (!_initialized) return;
     await _metaBox.put(_onboardingKey, seen ? 'true' : 'false');
+  }
+
+  bool hasSeenSuccessAnimation(String recordId) {
+    if (_sessionSeenAnimations.contains(recordId)) return true;
+    if (!_initialized) return false;
+    return _metaBox.get('$_successAnimPrefix$recordId') == 'true';
+  }
+
+  Future<void> markSuccessAnimationSeen(String recordId) async {
+    _sessionSeenAnimations.add(recordId);
+    if (!_initialized) return;
+    await _metaBox.put('$_successAnimPrefix$recordId', 'true');
   }
 
   // --- Proof Records & Hash Chain ---

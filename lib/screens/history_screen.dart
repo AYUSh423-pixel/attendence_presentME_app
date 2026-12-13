@@ -7,6 +7,8 @@ import '../models/timetable_slot.dart';
 import '../providers/app_providers.dart';
 import 'proof_screen.dart';
 
+enum _HistoryFilter { all, present, absent, manual }
+
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -16,6 +18,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   ChainVerificationResult? _chainResult;
+  _HistoryFilter _filter = _HistoryFilter.all;
 
   void _verify(List<ProofRecord> proofs) {
     setState(() {
@@ -104,7 +107,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final proofs = ref.watch(proofsProvider);
-    final reversed = proofs.reversed.toList();
+    final reversed = proofs.reversed.where((p) {
+      return switch (_filter) {
+        _HistoryFilter.all => true,
+        _HistoryFilter.present => p.status == SlotStatus.present,
+        _HistoryFilter.absent => p.status == SlotStatus.absentNoProof,
+        _HistoryFilter.manual => p.source == ProofSource.manual,
+      };
+    }).toList();
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -153,6 +163,28 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 ],
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final f in _HistoryFilter.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(switch (f) {
+                      _HistoryFilter.all => 'All',
+                      _HistoryFilter.present => 'Present',
+                      _HistoryFilter.absent => 'Absent',
+                      _HistoryFilter.manual => 'Manual',
+                    }),
+                    selected: _filter == f,
+                    onSelected: (_) => setState(() => _filter = f),
+                  ),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),

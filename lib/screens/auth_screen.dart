@@ -29,7 +29,6 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _loading = false;
   bool _rememberMe = true;
   bool _acceptedTerms = false;
-  bool _mlConsent = true;
   bool _obscure = true;
 
   final _firstCtrl = TextEditingController();
@@ -69,7 +68,7 @@ class _AuthScreenState extends State<AuthScreen> {
           password: pass,
           fullName: fullName,
           university: _univCtrl.text.trim(),
-          mlTrainingConsent: _mlConsent,
+          mlTrainingConsent: _acceptedTerms,
         );
         if (!signedInNow) {
           _showMsg(
@@ -511,32 +510,17 @@ class _AuthScreenState extends State<AuthScreen> {
               data: Theme.of(context).copyWith(
                 unselectedWidgetColor: _muted,
               ),
-              child: Column(
-                children: [
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: _lime,
-                    checkColor: _bg,
-                    value: _mlConsent,
-                    onChanged: (v) => setState(() => _mlConsent = v ?? true),
-                    title: const Text(
-                      'Allow anonymized attendance data for ML model training',
-                      style: TextStyle(color: Colors.white70, fontSize: 12.5),
-                    ),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: _lime,
-                    checkColor: _bg,
-                    value: _acceptedTerms,
-                    onChanged: (v) =>
-                        setState(() => _acceptedTerms = v ?? false),
-                    title: const Text(
-                      'I agree to the Terms of Service & Privacy Policy',
-                      style: TextStyle(color: Colors.white70, fontSize: 12.5),
-                    ),
-                  ),
-                ],
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                activeColor: _lime,
+                checkColor: _bg,
+                value: _acceptedTerms,
+                onChanged: (v) =>
+                    setState(() => _acceptedTerms = v ?? false),
+                title: const Text(
+                  'I agree to the Terms of Service, Privacy Policy & Data Processing Terms',
+                  style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                ),
               ),
             ),
           ] else ...[

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/geo_utils.dart';
@@ -11,6 +12,7 @@ import '../models/subject.dart';
 import '../models/timetable_slot.dart';
 import '../providers/app_providers.dart';
 import '../services/cloud_sync_service.dart';
+import '../widgets/liquid_progress_card.dart';
 import 'import_timetable_screen.dart';
 import 'map_zone_picker_screen.dart' deferred as map_picker;
 import 'onboarding_screen.dart';
@@ -37,9 +39,16 @@ class SetupScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final subjectMap = {for (final s in subjects) s.id: s};
 
+    final hasZone = zones.isNotEmpty;
+    final hasTimetable = subjects.isNotEmpty && slots.isNotEmpty;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        _SetupLiquidProgressCard(
+          hasTimetable: hasTimetable,
+          hasZone: hasZone,
+        ),
         if (CloudSyncService.instance.isEnabled)
           Card(
             child: ListTile(
@@ -60,7 +69,7 @@ class SetupScreen extends ConsumerWidget {
         Card(
           child: ListTile(
             leading: const Icon(Icons.play_circle_outline),
-            title: const Text('App Onboarding Tutorial'),
+            title: const Text('Replay intro'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -904,6 +913,69 @@ class _SettingsCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SetupLiquidProgressCard extends StatefulWidget {
+  const _SetupLiquidProgressCard({
+    required this.hasTimetable,
+    required this.hasZone,
+  });
+
+  final bool hasTimetable;
+  final bool hasZone;
+
+  @override
+  State<_SetupLiquidProgressCard> createState() =>
+      _SetupLiquidProgressCardState();
+}
+
+class _SetupLiquidProgressCardState extends State<_SetupLiquidProgressCard> {
+  bool _hasBgLocation = kIsWeb;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkBgLocation();
+  }
+
+  Future<void> _checkBgLocation() async {
+    if (kIsWeb) return;
+    try {
+      final granted = await Permission.locationAlways.isGranted;
+      if (mounted && granted != _hasBgLocation) {
+        setState(() => _hasBgLocation = granted);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final completed =
+        (widget.hasTimetable ? 1 : 0) +
+        (widget.hasZone ? 1 : 0) +
+        (_hasBgLocation ? 1 : 0);
+
+    // Hidden once all 3 steps are complete (3/3)
+    if (completed >= 3) return const SizedBox.shrink();
+
+    final nextStep = !widget.hasTimetable
+        ? '1/3 • ADD TIMETABLE'
+        : (!widget.hasZone
+              ? '2/3 • ADD CAMPUS ZONE'
+              : '2/3 • ALLOW BACKGROUND LOCATION');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LiquidProgressCard(
+        title: 'Setup Progress',
+        subtitle: nextStep,
+        progress: (completed / 3.0) * 100.0,
+        theme: LiquidProgressTheme.blue,
+        phaseSeed: 1.9,
+        speedMultiplier: 1.05,
       ),
     );
   }
